@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated Google user profile metadata for DompetKu cloud backup.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email address."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "BackupSnapshot": {
+      "title": "BackupSnapshot",
+      "description": "Encrypted financial backup snapshot synced from local SQLite database.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "profileName": {
+          "type": "string",
+          "description": "Local DompetKu account profile name."
+        },
+        "accountCount": {
+          "type": "integer",
+          "description": "Number of wallets included in snapshot."
+        },
+        "transactionCount": {
+          "type": "integer",
+          "description": "Number of transactions included in snapshot."
+        },
+        "netWorthIdr": {
+          "type": "integer",
+          "description": "Net worth summary in IDR."
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "description": "AES-256-GCM encrypted backup payload."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "profileName",
+        "accountCount",
+        "transactionCount",
+        "netWorthIdr",
+        "encryptedPayload",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Per-user Google profile metadata."
+    },
+    "/users/{userId}/backups/{backupId}": {
+      "schema": {
+        "$ref": "#/entities/BackupSnapshot"
+      },
+      "description": "Encrypted DompetKu backup snapshots owned by the authenticated user."
+    }
+  }
+}

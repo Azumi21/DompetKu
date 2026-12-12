@@ -1,0 +1,6 @@
+{
+  "name": "DompetKu",
+  "description": "Aplikasi pencatatan keuangan pribadi multi-akun dengan kunci PIN, login Google, dashboard grafik, transaksi, rekening, budget, target tabungan, utang piutang, dan ekspor laporan PDF/Excel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
