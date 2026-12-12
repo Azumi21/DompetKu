@@ -46,7 +46,7 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = Firebase.auth.currentUser
+    val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)
@@ -89,32 +89,43 @@ data class BackupSnapshot(
 )
 
 class FirestoreBackupRepository(
-    private val db: FirebaseFirestore,
+    private val db: FirebaseFirestore?,
     private val crypto: CryptoManager
 ) {
     constructor(context: Context, crypto: CryptoManager) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        runCatching {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        }.onFailure { err ->
+            Log.w("FirestoreBackup", "FirebaseFirestore tidak tersedia saat startup", err)
+        }.getOrNull(),
         crypto
     )
 
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }
+        .onFailure { err -> Log.w("FirestoreBackup", "FirebaseAuth tidak tersedia saat startup", err) }
+        .getOrNull()
+
+    private fun requireDb(): FirebaseFirestore {
+        return db ?: throw IllegalStateException("Layanan Cloud Firestore belum siap di perangkat ini.")
+    }
 
     private fun requireUserId(): String {
-        return auth.currentUser?.uid
+        return auth?.currentUser?.uid
             ?: throw IllegalStateException("Silakan masuk dengan Google sebelum mencadangkan ke Cloud.")
     }
 
     fun observeBackups(): Flow<List<BackupSnapshot>> = flow {
-        val uid = auth.currentUser?.uid
-        if (uid.isNullOrBlank()) {
+        val firestore = db
+        val uid = auth?.currentUser?.uid
+        if (firestore == null || uid.isNullOrBlank()) {
             emit(emptyList())
             return@flow
         }
         val path = "users/$uid/backups"
         emitAll(
-            db.collection("users").document(uid).collection("backups")
+            firestore.collection("users").document(uid).collection("backups")
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(
@@ -128,7 +139,7 @@ class FirestoreBackupRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val ex = firestoreError ?: (error as? Exception)
-                    if (ex != null && auth.currentUser?.uid == uid) {
+                    if (ex != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(ex, OperationType.LIST, path)
                     }
                     throw error
@@ -137,11 +148,12 @@ class FirestoreBackupRepository(
     }
 
     suspend fun syncUserProfileMetadata(): Result<Unit> {
-        val user = auth.currentUser
+        val firestore = db ?: return Result.failure(IllegalStateException("Firestore tidak tersedia."))
+        val user = auth?.currentUser
             ?: return Result.failure(IllegalStateException("Belum masuk dengan Google."))
         val docPath = "users/${user.uid}"
         return try {
-            val docRef = db.collection("users").document(user.uid)
+            val docRef = firestore.collection("users").document(user.uid)
             val existing = docRef.get().await()
             val displayName = (user.displayName ?: "Pengguna DompetKu").take(80).ifBlank { "Pengguna" }
             val email = user.email?.take(120)
@@ -179,13 +191,14 @@ class FirestoreBackupRepository(
         transactions: List<FinanceTransaction>,
         debts: List<DebtRecord>
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/backups"
+        var docPath = "users/${auth?.currentUser?.uid ?: "unauthenticated"}/backups"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             syncUserProfileMetadata()
 
             val backupId = "profile_${profile.id}"
-            val docRef = db.collection("users").document(uid).collection("backups").document(backupId)
+            val docRef = firestore.collection("users").document(uid).collection("backups").document(backupId)
             docPath = docRef.path
 
             val netWorth = wallets.sumOf { it.balance }

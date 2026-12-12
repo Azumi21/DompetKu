@@ -85,7 +85,9 @@ fun PinLockScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
     val financeColors = LocalFinanceColors.current
 
     var pinDigits by remember(activeProfile?.id) { mutableStateOf("") }
@@ -342,11 +344,16 @@ fun PinLockScreen(
             // Google Sign-In Card
             Button(
                 onClick = {
+                    val cm = credentialManager
+                    if (cm == null) {
+                        googleError = "Layanan Google Credential Manager tidak tersedia di perangkat ini."
+                        return@Button
+                    }
                     googleError = null
                     googleLoading = true
                     GoogleAuthHelper.onGoogleSignInClicked(
                         context = context,
-                        credentialManager = credentialManager,
+                        credentialManager = cm,
                         onAuthSuccess = { user ->
                             googleLoading = false
                             onGoogleSignInSuccess(user)

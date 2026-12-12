@@ -40,7 +40,7 @@ object GoogleAuthHelper {
         onUnauthenticated: () -> Unit,
         scope: CoroutineScope
     ) {
-        val current = Firebase.auth.currentUser
+        val current = runCatching { Firebase.auth.currentUser }.getOrNull()
         if (current != null) {
             onAuthSuccess(current)
             return
@@ -138,18 +138,18 @@ object GoogleAuthHelper {
     }
 
     fun signOut(
-        credentialManager: CredentialManager,
+        credentialManager: CredentialManager?,
         scope: CoroutineScope,
         onSignOutComplete: () -> Unit = {}
     ) {
         scope.launch {
             withContext(NonCancellable) {
                 try {
-                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                    credentialManager?.clearCredentialState(ClearCredentialStateRequest())
                 } catch (e: Exception) {
                     Log.w("Auth", "Failed to clear credential state: ${e.message}")
                 } finally {
-                    Firebase.auth.signOut()
+                    runCatching { Firebase.auth.signOut() }
                     onSignOutComplete()
                 }
             }

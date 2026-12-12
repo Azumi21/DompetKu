@@ -86,7 +86,9 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        runCatching { CredentialManager.create(context) }.getOrNull()
+    }
 
     var showChangePinDialog by remember { mutableStateOf(false) }
     var showCreateProfileDialog by remember { mutableStateOf(false) }
@@ -291,10 +293,15 @@ fun SettingsScreen(
                             )
                             Button(
                                 onClick = {
+                                    val cm = credentialManager
+                                    if (cm == null) {
+                                        onNotify("Layanan Google Sign-In tidak tersedia di perangkat ini.")
+                                        return@Button
+                                    }
                                     googleLoading = true
                                     GoogleAuthHelper.onGoogleSignInClicked(
                                         context = context,
-                                        credentialManager = credentialManager,
+                                        credentialManager = cm,
                                         onAuthSuccess = { user ->
                                             googleLoading = false
                                             onGoogleSignInSuccess(user)

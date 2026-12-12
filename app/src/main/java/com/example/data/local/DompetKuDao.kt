@@ -19,6 +19,9 @@ interface DompetKuDao {
     @Query("SELECT * FROM profiles WHERE id = :profileId LIMIT 1")
     suspend fun getProfileById(profileId: Long): ProfileEntity?
 
+    @Query("SELECT * FROM profiles ORDER BY createdAt ASC LIMIT 1")
+    suspend fun getFirstProfile(): ProfileEntity?
+
     @Query("SELECT * FROM profiles WHERE googleUid = :googleUid LIMIT 1")
     suspend fun getProfileByGoogleUid(googleUid: String): ProfileEntity?
 

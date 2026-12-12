@@ -31,24 +31,21 @@ class DompetKuRepository(
         dao.observeProfiles().map { list -> list.map { it.toDomain() } }
 
     suspend fun ensureDefaultProfileSeeded(): Profile {
-        if (dao.getProfileCount() == 0) {
-            val salt = crypto.generateSalt()
-            val hash = crypto.hashPin(CryptoManager.DEFAULT_PIN, salt)
-            val id = dao.insertProfile(
-                ProfileEntity(
-                    name = "Akun Utama",
-                    googleUid = null,
-                    encryptedEmail = "",
-                    pinHash = hash,
-                    pinSalt = salt,
-                    isDefaultPin = true,
-                    avatarColorHex = 0xFF0E7C5B
-                )
+        dao.getFirstProfile()?.let { return it.toDomain() }
+        val salt = crypto.generateSalt()
+        val hash = crypto.hashPin(CryptoManager.DEFAULT_PIN, salt)
+        val id = dao.insertProfile(
+            ProfileEntity(
+                name = "Akun Utama",
+                googleUid = null,
+                encryptedEmail = "",
+                pinHash = hash,
+                pinSalt = salt,
+                isDefaultPin = true,
+                avatarColorHex = 0xFF0E7C5B
             )
-            return dao.getProfileById(id)!!.toDomain()
-        }
-        return dao.getProfileById(1L)?.toDomain()
-            ?: throw IllegalStateException("Profil gagal dimuat")
+        )
+        return (dao.getProfileById(id) ?: dao.getFirstProfile())!!.toDomain()
     }
 
     suspend fun createProfile(

@@ -49,7 +49,9 @@ class DompetKuViewModel(
     private val prefs: ThemePreferences
 ) : ViewModel() {
 
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth? = runCatching { Firebase.auth }
+        .onFailure { err -> Log.w("DompetKuVM", "FirebaseAuth tidak tersedia", err) }
+        .getOrNull()
 
     private val _selectedProfileId = MutableStateFlow<Long?>(null)
     val selectedProfileId: StateFlow<Long?> = _selectedProfileId.asStateFlow()
@@ -69,12 +71,18 @@ class DompetKuViewModel(
     val currentMonthKey: StateFlow<String> = MutableStateFlow(FormatUtils.currentMonthKey())
 
     val themeMode: StateFlow<ThemeMode> = prefs.themeMode
+        .catch { emit(ThemeMode.SYSTEM) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
 
     val hideBalances: StateFlow<Boolean> = prefs.hideBalances
+        .catch { emit(false) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     val profiles: StateFlow<List<Profile>> = repo.observeProfiles()
+        .catch { err ->
+            Log.e("DompetKuVM", "Gagal memuat daftar profil", err)
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val activeProfile: StateFlow<Profile?> = combine(profiles, selectedProfileId) { list, selId ->
@@ -82,12 +90,18 @@ class DompetKuViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val firebaseUser: StateFlow<FirebaseUser?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser)
+        val firebaseAuth = auth
+        if (firebaseAuth == null) {
+            trySend(null)
+            awaitClose { }
+            return@callbackFlow
         }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), auth.currentUser)
+        val listener = FirebaseAuth.AuthStateListener { fa ->
+            trySend(fa.currentUser)
+        }
+        firebaseAuth.addAuthStateListener(listener)
+        awaitClose { firebaseAuth.removeAuthStateListener(listener) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), auth?.currentUser)
 
     val wallets: StateFlow<List<Wallet>> = activeProfile
         .flatMapLatest { profile ->
@@ -160,11 +174,20 @@ class DompetKuViewModel(
 
     init {
         viewModelScope.launch {
-            val defaultProfile = repo.ensureDefaultProfileSeeded()
-            prefs.activeProfileId.collect { savedId ->
-                if (_selectedProfileId.value == null) {
-                    _selectedProfileId.value = savedId ?: defaultProfile.id
-                }
+            try {
+                val defaultProfile = repo.ensureDefaultProfileSeeded()
+                prefs.activeProfileId
+                    .catch { emit(null) }
+                    .collect { savedId ->
+                        if (_selectedProfileId.value == null) {
+                            _selectedProfileId.value = savedId ?: defaultProfile.id
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("DompetKuVM", "Gagal menginisialisasi akun awal", e)
+                _uiMessages.emit("Gagal memuat database lokal: ${e.localizedMessage ?: "error"}")
             }
         }
     }

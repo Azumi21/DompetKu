@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Local cryptographic engine for DompetKu.
  * - Uses AndroidKeyStore AES-256-GCM for encrypting sensitive fields stored in SQLite.
- * - Uses PBKDF2WithHmacSHA256 with random per-account salts for 6-digit PIN hashing.
+ * - Uses PBKDF2WithHmacSHA256 (with safe fallback on older API 24-25 ROMs) for 6-digit PIN hashing.
  */
 class CryptoManager {
 
@@ -51,7 +52,6 @@ class CryptoManager {
                     keyGen.generateKey()
                 }
             } catch (_: Exception) {
-                // Fallback only for JVM unit test environments without AndroidKeyStore
                 val fallbackBytes = ByteArray(32) { index -> (index * 13 + 7).toByte() }
                 SecretKeySpec(fallbackBytes, "AES")
             }
@@ -100,15 +100,58 @@ class CryptoManager {
 
     fun hashPin(pin: String, saltBase64: String): String {
         val salt = Base64Codec.decode(saltBase64)
-        val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val hash = factory.generateSecret(spec).encoded
-        return Base64Codec.encode(hash)
+        return try {
+            val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            "P256:" + Base64Codec.encode(factory.generateSecret(spec).encoded)
+        } catch (_: Exception) {
+            try {
+                val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+                "P1:" + Base64Codec.encode(factory.generateSecret(spec).encoded)
+            } catch (_: Exception) {
+                "S256:" + iteratedSha256(pin, salt)
+            }
+        }
     }
 
     fun verifyPin(pin: String, saltBase64: String, expectedHash: String): Boolean {
-        val candidate = hashPin(pin, saltBase64)
-        return constantTimeEquals(candidate, expectedHash)
+        val salt = Base64Codec.decode(saltBase64)
+        val candidate = when {
+            expectedHash.startsWith("P256:") -> {
+                runCatching {
+                    val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+                    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    "P256:" + Base64Codec.encode(factory.generateSecret(spec).encoded)
+                }.getOrDefault("")
+            }
+            expectedHash.startsWith("P1:") -> {
+                runCatching {
+                    val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+                    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+                    "P1:" + Base64Codec.encode(factory.generateSecret(spec).encoded)
+                }.getOrDefault("")
+            }
+            expectedHash.startsWith("S256:") -> "S256:" + iteratedSha256(pin, salt)
+            else -> {
+                runCatching {
+                    val spec = PBEKeySpec(pin.toCharArray(), salt, 12000, 256)
+                    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    Base64Codec.encode(factory.generateSecret(spec).encoded)
+                }.getOrDefault("")
+            }
+        }
+        return candidate.isNotEmpty() && constantTimeEquals(candidate, expectedHash)
+    }
+
+    private fun iteratedSha256(pin: String, salt: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var current = salt + pin.toByteArray(StandardCharsets.UTF_8)
+        repeat(4096) {
+            digest.reset()
+            current = digest.digest(current)
+        }
+        return Base64Codec.encode(current)
     }
 
     private fun constantTimeEquals(a: String, b: String): Boolean {
